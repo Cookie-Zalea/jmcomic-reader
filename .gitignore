@@ -1,0 +1,14 @@
+/data/
+/cache/
+/.venv/
+/dist/
+/build/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.log
+*.zip
+/.pytest_cache/
+/.idea/
+/.vscode/

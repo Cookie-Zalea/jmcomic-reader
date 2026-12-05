@@ -1,0 +1,74 @@
+import io
+import unittest
+
+from PIL import Image, ImageChops, ImageDraw
+
+from images import decode_image, get_num
+
+
+class GetNumTest(unittest.TestCase):
+    def test_not_scrambled(self):
+        self.assertEqual(get_num(220980, 100, "00001.webp"), 0)
+        self.assertEqual(get_num(0, 999999, "00001.webp"), 0)
+
+    def test_old_fixed_ten(self):
+        self.assertEqual(get_num(220980, 230927, "00001.webp"), 10)
+
+    def test_known_vector_uses_filename_stem(self):
+        # Cross-checked against the reference implementation: 1475681/00002 -> 8.
+        self.assertEqual(get_num(220980, 1475681, "00002.webp"), 8)
+        self.assertEqual(get_num(220980, 1475681, "00002"), 8)
+
+    def test_new_chapter_known_values(self):
+        self.assertEqual(get_num(220980, 1114751, "00001.webp"), 8)
+        self.assertEqual(get_num(220980, 1114751, "00002.webp"), 10)
+        self.assertEqual(get_num(220980, 1114751, "00010.webp"), 8)
+
+    def test_different_aids(self):
+        self.assertNotEqual(
+            get_num(220980, 1114750, "00002.webp"),
+            get_num(220980, 1475681, "00002.webp"),
+        )
+
+
+def reverse_bands(image: Image.Image, num: int) -> Image.Image:
+    width, height = image.size
+    band = height // num
+    out = Image.new("RGB", (width, height))
+    for index in range(num):
+        out.paste(
+            image.crop((0, index * band, width, (index + 1) * band)),
+            (0, (num - 1 - index) * band),
+        )
+    return out
+
+
+class DecodeTest(unittest.TestCase):
+    def test_roundtrip(self):
+        width, num, band = 90, 10, 80
+        height = num * band
+        original = Image.new("RGB", (width, height))
+        draw = ImageDraw.Draw(original)
+        for index in range(num):
+            color = (20 + index * 20, (index * 53) % 256, 255 - index * 18)
+            draw.rectangle((0, index * band, width, (index + 1) * band), fill=color)
+            draw.line((0, index * band, width - 1, index * band + band - 1), fill=(255, 255, 255), width=2)
+
+        scrambled = reverse_bands(original, num)
+        buffer = io.BytesIO()
+        scrambled.save(buffer, "PNG")
+
+        decoded = decode_image(buffer.getvalue(), 220980, 1114751, "00002.webp")
+        diff = ImageChops.difference(original.convert("RGB"), decoded.convert("RGB"))
+        self.assertIsNone(diff.getbbox())
+
+    def test_unscrambled_passthrough(self):
+        image = Image.new("RGB", (30, 40), (12, 34, 56))
+        buffer = io.BytesIO()
+        image.save(buffer, "PNG")
+        decoded = decode_image(buffer.getvalue(), 220980, 100, "00001.webp")
+        self.assertEqual(decoded.size, (30, 40))
+
+
+if __name__ == "__main__":
+    unittest.main()

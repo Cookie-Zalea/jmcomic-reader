@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="only light">
+  <title>JMComic 阅读器</title>
+  <link rel="icon" href="favicon.svg?v=yellow-bookmark" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="entry-pending">
+  <div id="boot" class="boot">
+    <div class="boot-mark" aria-hidden="true">
+      <img src="favicon.svg?v=yellow-bookmark" alt="">
+    </div>
+    <p>正在加载书库…</p>
+  </div>
+
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#/" aria-label="回到书库">
+          <span class="brand-mark" aria-hidden="true">
+            <img src="favicon.svg?v=yellow-bookmark" alt="">
+          </span>
+          <span class="brand-name">JMComic</span>
+        </a>
+
+        <nav class="mainnav" aria-label="主导航">
+          <a href="#/" data-nav="home">书库</a>
+          <a href="#/weekly" data-nav="weekly">每周必看</a>
+          <a href="#/types" data-nav="types">类型</a>
+          <a href="#/shelf" data-nav="shelf">书架</a>
+          <a href="#/history" data-nav="history">阅读记录</a>
+        </nav>
+
+        <form id="search-form" class="search" role="search">
+          <button type="submit" class="search-button" aria-label="搜索">
+            <span class="glyph" data-icon="search" aria-hidden="true"></span>
+          </button>
+          <input id="search-input" type="search" list="recent-searches" placeholder="书名、作者或标签" autocomplete="off" spellcheck="false" aria-label="搜索">
+          <datalist id="recent-searches"></datalist>
+          <kbd class="search-kbd" aria-hidden="true">/</kbd>
+        </form>
+        <a href="#/account" id="account-link" class="icon-btn" title="账号登录" aria-label="账号登录">
+          <span class="glyph" data-icon="account" aria-hidden="true"></span>
+        </a>
+        <button id="settings-btn" class="icon-btn" type="button" title="线路与设置" aria-label="线路与设置">
+          <span class="glyph" data-icon="settings" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <div id="page-heading" class="page-head"></div>
+      <main id="view" class="view" tabindex="-1"></main>
+
+      <footer class="footnote">
+        <span>内容来自你配置的站点，作品权利归相应权利人。</span>
+        <span id="foot-domain" class="foot-domain"></span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="reader" class="reader" hidden aria-hidden="true">
+    <div class="reader-stage" id="reader-stage">
+      <button class="reader-zone reader-zone-left" id="reader-zone-left" type="button" aria-label="上一页"></button>
+      <button class="reader-zone reader-zone-right" id="reader-zone-right" type="button" aria-label="下一页"></button>
+
+      <div class="spread" id="spread">
+        <div class="page-slot" data-slot="left">
+          <div class="page-frame"></div>
+          <div class="page-state" aria-live="polite"></div>
+        </div>
+        <div class="page-slot" data-slot="right">
+          <div class="page-frame"></div>
+          <div class="page-state" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="reader-scroll" id="reader-scroll" hidden></div>
+
+      <div class="chrome reader-top">
+        <button class="reader-back" id="reader-back" type="button">
+          <span class="glyph" data-icon="arrowLeft" aria-hidden="true"></span>
+          <span>回到详情页</span>
+        </button>
+        <div class="reader-heading">
+          <p class="reader-kicker" id="reader-album"></p>
+          <h1 id="reader-title"></h1>
+        </div>
+        <div class="reader-top-actions">
+          <button class="reader-text-btn" id="reader-help-btn" type="button">快捷键</button>
+          <button class="reader-text-btn" id="reader-full-btn" type="button">全屏</button>
+          <button class="reader-icon-btn" id="reader-close" type="button" aria-label="关闭阅读器">
+            <span class="glyph" data-icon="close" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="chrome reader-bottom">
+        <div class="reader-progress">
+          <button class="reader-turn" id="reader-prev" type="button">
+            <span class="glyph" data-icon="chevronLeft" aria-hidden="true"></span>
+            <span>上一页</span>
+          </button>
+          <div class="progress-track">
+            <input id="reader-slider" class="reader-slider" type="range" min="1" max="1" value="1" step="1" aria-label="阅读进度">
+            <div class="progress-meta">
+              <span id="reader-pages"></span>
+              <span id="reader-percent"></span>
+            </div>
+          </div>
+          <button class="reader-turn" id="reader-next" type="button">
+            <span>下一页</span>
+            <span class="glyph" data-icon="chevronRight" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="reader-modes">
+          <button class="reader-mode-btn" id="reader-mode" type="button">双页</button>
+          <button class="reader-mode-btn" id="reader-dir" type="button">右→左</button>
+          <button class="reader-mode-btn" id="reader-cover" type="button">首页单页</button>
+          <button class="reader-mode-btn" id="reader-swap" type="button">左右互换</button>
+          <button class="reader-mode-btn" id="reader-zoom" type="button">适应高度</button>
+          <button class="reader-mode-btn" id="reader-download" type="button">缓存本话</button>
+        </div>
+      </div>
+
+      <div class="reader-help" id="reader-help" hidden>
+        <div class="reader-help-head">
+          <h2>键盘操作</h2>
+          <button class="reader-icon-btn" id="reader-help-close" type="button" aria-label="关闭快捷键面板">
+            <span class="glyph" data-icon="close" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="keylist">
+          <div><kbd>←</kbd><kbd>→</kbd><span>按当前方向翻页</span></div>
+          <div><kbd>空格</kbd><kbd>Shift + 空格</kbd><span>下一页 / 上一页</span></div>
+          <div><kbd>D</kbd><span>双页 / 单页 / 滚动</span></div>
+          <div><kbd>R</kbd><span>切换左右方向</span></div>
+          <div><kbd>C</kbd><kbd>X</kbd><span>首页单页 / 左右互换</span></div>
+          <div><kbd>+</kbd><kbd>−</kbd><kbd>0</kbd><span>放大 / 缩小 / 复位</span></div>
+          <div><kbd>G</kbd><span>跳到指定页</span></div>
+          <div><kbd>F</kbd><span>进入或退出全屏</span></div>
+          <div><kbd>Esc</kbd><span>关闭面板、退出全屏或返回来源页</span></div>
+        </div>
+      </div>
+
+      <div class="reader-end" id="reader-end" hidden>
+        <div>
+          <p class="reader-end-kicker">本话完</p>
+          <p class="reader-end-title" id="reader-end-title"></p>
+        </div>
+        <div class="reader-end-actions">
+          <button class="btn btn-primary" id="reader-next-chapter" type="button">下一话</button>
+          <button class="btn btn-ghost" id="reader-end-back" type="button">回到详情页</button>
+        </div>
+      </div>
+
+      <div class="reader-error" id="reader-error" hidden>
+        <h2 id="reader-error-title"></h2>
+        <p id="reader-error-message"></p>
+        <div class="reader-error-actions">
+          <button class="btn btn-primary" id="reader-error-retry" type="button">重试</button>
+          <button class="btn btn-ghost" id="reader-error-settings" type="button">打开设置</button>
+          <button class="btn btn-ghost" id="reader-error-back" type="button">回到详情页</button>
+        </div>
+      </div>
+
+      <div class="reader-jump" id="reader-jump" hidden>
+        <form id="reader-jump-form">
+          <label for="reader-jump-input">跳到第几页</label>
+          <input id="reader-jump-input" type="number" min="1" value="1" inputmode="numeric">
+          <div class="reader-jump-actions">
+            <button class="btn btn-primary" type="submit">跳转</button>
+            <button class="btn btn-ghost" type="button" id="reader-jump-cancel">取消</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="scrim" class="scrim" hidden></div>
+  <aside id="sheet" class="sheet" hidden aria-label="设置">
+    <div class="sheet-head">
+      <h2>设置</h2>
+      <button class="icon-btn" id="sheet-close" type="button" aria-label="关闭设置">
+        <span class="glyph" data-icon="close" aria-hidden="true"></span>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <section class="sheet-section">
+        <h3>站点网址</h3>
+        <label class="field">
+          <span>已保存的站点</span>
+          <select id="set-line"></select>
+        </label>
+        <label class="field">
+          <span>站点网址</span>
+          <input id="set-domain" placeholder="粘贴站点首页网址" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>备用网址（可选，每行一个网址）</span>
+          <textarea id="set-lines" rows="2" spellcheck="false" autocomplete="off"></textarea>
+        </label>
+        <p class="hint">清空站点网址并保存即可断开。</p>
+        <label class="field">
+          <span>代理</span>
+          <input id="set-proxy" placeholder="可选" spellcheck="false" autocomplete="off">
+        </label>
+        <p class="hint">留空使用系统代理；没有系统代理时直连。</p>
+        <label class="field">
+          <span>Cookie（可选）</span>
+          <textarea id="set-cookie" rows="3" placeholder="需要登录才能看的章节，可粘贴浏览器里的 Cookie" spellcheck="false"></textarea>
+        </label>
+        <div class="inline-row">
+          <button class="btn btn-ghost" id="test-conn" type="button">测试连接</button>
+          <span class="conn-status" id="conn-status"></span>
+        </div>
+      </section>
+
+      <section class="sheet-section">
+        <h3>阅读</h3>
+        <label class="field">
+          <span>默认翻页方向</span>
+          <select id="set-direction">
+            <option value="ltr">左 → 右（中文阅读）</option>
+            <option value="rtl">右 → 左（日漫）</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>默认阅读模式</span>
+          <select id="set-mode">
+            <option value="double">双页对开</option>
+            <option value="single">单页</option>
+            <option value="scroll">纵向滚动</option>
+          </select>
+        </label>
+        <label class="check-field">
+          <input id="set-cover" type="checkbox">
+          <span>第一页单独显示（常见于封面）</span>
+        </label>
+      </section>
+
+      <section class="sheet-section">
+        <h3>缓存</h3>
+        <p class="cache-line"><span id="cache-info">正在计算…</span></p>
+        <button class="btn btn-ghost" id="clear-cache" type="button">清理缓存</button>
+        <p class="hint">缓存按章节保存在本机，清理后下次打开需要重新下载。</p>
+      </section>
+
+      <section class="sheet-section about">
+        <h3>关于</h3>
+        <p>JMComic 阅读器 <span id="about-version"></span></p>
+        <p class="hint">本软件为独立阅读工具，不提供漫画或预设站点。请仅使用有权访问的内容，遵守当地法律及站点条款，支持作者与正版。</p>
+        <p class="hint">登录会话保存在本机。请勿公开分享 Cookie、个人配置或漫画缓存。完整使用与权利声明见随附的 README.md。</p>
+      </section>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn btn-primary" id="save-settings" type="button">保存设置</button>
+    </div>
+  </aside>
+
+  <button id="paste-menu" class="paste-menu" type="button" hidden>粘贴</button>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
