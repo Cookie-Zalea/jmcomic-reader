@@ -1,6 +1,18 @@
 import { Icons } from "./icons.js";
 import { Reader } from "./reader.js";
 
+// Some Android system WebViews support ES modules but predate replaceChildren.
+if (!Element.prototype.replaceChildren) {
+  Object.defineProperty(Element.prototype, "replaceChildren", { configurable: true, writable: true,
+    value(...children) {
+      const content = document.createDocumentFragment();
+      content.append(...children);
+      this.textContent = "";
+      this.appendChild(content);
+    },
+  });
+}
+
 const $ = (id) => document.getElementById(id);
 const view = $("view");
 
@@ -1404,7 +1416,8 @@ function entryChoice(group, label, row, selected, fastest, pending) {
     shunt: "切换失败", parse: "内容无效", cloudflare: "站点拦截", forbidden: "访问受限", rate: "请求受限" };
   const timing = pending ? "测速中" : !row ? "不可用" : row.ms == null ? reasons[row.kind] || "未测通"
     : `${row.value === fastest ? "最快 · " : ""}${row.ms} ms`;
-  return el("label", { class: "entry-choice", title: row?.error || row?.label || label }, input,
+  return el("label", { class: "entry-choice" + (input.checked ? " selected" : "") + (input.disabled ? " unavailable" : ""),
+    title: row?.error || row?.label || label }, input,
     el("span", { class: "entry-choice-name", text: label }),
     el("small", { class: "entry-timing", text: timing }));
 }
@@ -1470,6 +1483,9 @@ async function renderEntrySelection(token) {
     }
     enter.disabled = false;
   }
+  form.addEventListener("change", () => {
+    for (const label of form.querySelectorAll(".entry-choice")) label.classList.toggle("selected", label.querySelector("input").checked);
+  });
   lines.addEventListener("change", testImages);
   form.addEventListener("submit", async event => {
     event.preventDefault();

@@ -55,6 +55,12 @@ class SourceSetupTests(unittest.TestCase):
                 self.assertEqual(self.client.put(self.base + "state", json=saved).status_code, 409)
         self.assertEqual(self.store.get()["history"][0]["albumTitle"], "saved")
 
+    def test_mobile_backend_requires_its_private_webview_session(self):
+        self.ctx.access_token = "test-session"
+        self.assertEqual(self.client.get(self.base+"state").status_code, 403)
+        self.assertEqual(self.client.get(self.base+"ping", cookies={"jmreader_access":"other"}).status_code, 403)
+        self.assertEqual(self.client.get(self.base+"state", cookies={"jmreader_access":"test-session"}).status_code, 200)
+
     def test_invalid_source_and_older_service(self):
         self.assertEqual(self.client.put(self.base+"settings", json={"domain":"not a url"}).status_code, 400)
         self.assertEqual(normalize_domain("http://localhost:9000/path"), "http://localhost:9000")

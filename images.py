@@ -7,7 +7,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from PIL import Image
@@ -82,8 +82,9 @@ def decode_image(raw: bytes, scramble_id: int, aid: int, filename: str) -> Image
 
 
 class ImagePipeline:
-    def __init__(self, source: JmSource):
+    def __init__(self, source: JmSource, prepare_image: Callable[[bytes], bytes] | None = None):
         self.source = source
+        self.prepare_image = prepare_image
         self._download_semaphore = threading.BoundedSemaphore(3)
         self._locks_guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
@@ -102,6 +103,10 @@ class ImagePipeline:
 
     def image_path(self, photo_id: str, index: int) -> Path:
         return IMAGES_DIR / IMAGE_CACHE_VERSION / str(photo_id) / f"{int(index):05d}.jpg"
+
+    def _fetch_image(self, url: str) -> bytes:
+        raw = self.source.fetch_image_bytes(url)
+        return self.prepare_image(raw) if self.prepare_image else raw
 
     def get_image(self, photo_id: str, index: int) -> bytes:
         if not self.source.active_domain:
@@ -134,7 +139,7 @@ class ImagePipeline:
             filename = Path(urlparse(source_url).path).name or f"{index:05d}.webp"
 
             with self._download_semaphore:
-                raw = self.source.fetch_image_bytes(source_url)
+                raw = self._fetch_image(source_url)
 
             image = decode_image(
                 raw,
@@ -164,7 +169,7 @@ class ImagePipeline:
         with lock:
             if path.exists() and path.stat().st_size > 500:
                 return path.read_bytes()
-            raw = self.source.fetch_image_bytes(url)
+            raw = self._fetch_image(url)
             try:
                 image = Image.open(io.BytesIO(raw))
                 image.load()

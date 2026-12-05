@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hmac
 import logging
 import mimetypes
 import re
@@ -9,6 +10,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from socketserver import ThreadingMixIn
@@ -57,6 +59,7 @@ class AppContext:
     images: ImagePipeline
     started_at: float
     port: int
+    access_token: str = ""
     config_lock: Any = field(default_factory=threading.RLock)
     favorites_lock: Any = field(default_factory=threading.Lock)
 
@@ -150,6 +153,16 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch("PUT")
 
     def _dispatch(self, method: str) -> None:
+        if self.ctx.access_token:
+            cookies = SimpleCookie()
+            try:
+                cookies.load(self.headers.get("Cookie", ""))
+            except CookieError:
+                pass
+            access = cookies.get("jmreader_access")
+            if access is None or not hmac.compare_digest(access.value.encode(), self.ctx.access_token.encode()):
+                self._error_json("仅允许当前应用访问。", "forbidden", 403)
+                return
         parsed = urlparse(self.path)
         path = parsed.path
         try:

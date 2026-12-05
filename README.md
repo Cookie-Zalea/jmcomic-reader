@@ -1,14 +1,18 @@
 # JMComic 阅读器
 
-Windows 上的漫画阅读器。默认双页从左到右阅读，支持账号收藏、阅读进度、按话缓存和纵向滚动。
+Windows 和 Android 上的本地漫画阅读器。默认双页从左到右阅读，支持账号收藏、阅读进度、按话缓存和纵向滚动。
 
 发布包不含漫画、站点地址、账号或缓存。请自行填写有权访问的兼容站点地址，并阅读文末的使用与权利声明。
 
 ## 快速开始
 
-1. 双击 `install.bat`，等待依赖安装完成（首次约 1–3 分钟）。
-2. 双击 `启动.bat`，或运行一次 `install-shortcut.ps1` 后在桌面使用「JMComic 阅读器」快捷方式。
-3. 首次打开会显示「首次设置」。填写兼容站点首页网址，选择单页、双页或滚动，设置中文或日漫翻页方向。可登录账号或点「跳过登录」。完成后选择分流和图源。之后每次启动直接显示分流和图源按钮，各组最快的一项标黄。
+在 GitHub Releases 中按设备选择文件。
+
+- **Windows 10/11 x64**：运行 `setup.exe`，然后从开始菜单打开「JMComic 阅读器」。安装器内含 Python 和依赖。桌面窗口使用系统的 WebView2，无法创建窗口时会尝试 Edge 或默认浏览器。
+- **Android 7.0 及以上，64 位 ARM 或 x86**：安装发行版 APK。应用内置阅读服务，首次打开即可设置站点，无需连接电脑。使用 Chromium 83 或更新的系统 WebView，建议保持更新。输入框支持系统长按粘贴。
+- **Windows 源码 ZIP**：解压后运行 `install.bat`，再双击 `启动.bat`。源码运行需要 Python。
+
+首次打开会显示「首次设置」。填写兼容站点首页网址，选择单页、双页或滚动，设置中文或日漫翻页方向。可登录账号或点「跳过登录」。完成后选择分流和图源。之后每次启动直接显示分流和图源按钮，各组最快的一项标黄。
 
 「每周必看」可以选择本期或往期。「类型」支持同时勾选多个大标签和小标签，点「确认」后查看结果。大标签匹配任意一项，小标签同时匹配。封面左下角显示喜欢数，封面下方显示观看数；站点未提供的统计显示为短横线。
 
@@ -59,11 +63,27 @@ Windows 上的漫画阅读器。默认双页从左到右阅读，支持账号收
 - 封面缓存：`cache/assets/`
 - 运行日志：`data/app.log`
 
-这些都在本项目目录内，备份或迁移时整个文件夹拷走即可。
+Windows 源码版和安装版在各自的程序目录中保存这些文件。Android 版使用系统分配的应用私有目录，清除应用数据或卸载会清除本机设置和缓存。
 
 ## 生成发布包
 
 在开发目录执行 `python package_release.py`，发布 `dist` 中生成的 ZIP。脚本按文件清单收集程序、资源和安装说明。本机设置、账号会话、书架、浏览器配置、日志、缓存和虚拟环境均排除在外。
+
+**Windows 安装器**需要 64 位 Python 3.11、Inno Setup 6 和官方 Python 3.11.9 Windows embeddable x64 ZIP。在仓库根目录执行以下命令。构建脚本校验嵌入式 Python 的 SHA-256，并安装运行依赖。
+
+```powershell
+python packaging/windows/build.py --runtime python-3.11.9-embed-amd64.zip --iscc ISCC.exe --output dist
+```
+
+**Android APK**需要 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和构建用 Python 3.11。设置 `JAVA_HOME`、`ANDROID_HOME`，必要时用 `JMREADER_BUILD_PYTHON` 指定 Python 可执行文件。Gradle 构建会下载 Android 版本的 Python 和依赖。
+
+```powershell
+cd android
+.\gradlew.bat :app:assembleRelease
+.\sign-release.ps1 -Sdk $env:ANDROID_HOME
+```
+
+签名脚本首次运行会在 `android/signing/` 创建本项目的密钥和口令文件，后续更新继续使用同一密钥。请私下备份该目录；它已加入 Git 忽略清单。
 
 ## 常见问题
 

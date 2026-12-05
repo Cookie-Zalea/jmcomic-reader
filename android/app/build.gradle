@@ -1,0 +1,52 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+def readerRoot = rootProject.projectDir.parentFile
+def readerVersion = (new File(readerRoot, "config.py").getText("UTF-8") =~ /(?m)^VERSION = "([^"]+)"/)[0][1]
+def versionParts = readerVersion.tokenize(".").collect { it.toInteger() }
+def generated = layout.buildDirectory.dir("generated/reader")
+
+def prepareReader = tasks.register("prepareReader", Sync) {
+    into generated
+    from(readerRoot) {
+        include "config.py", "jm_source.py", "images.py", "state_store.py", "server.py", "entry_probe.py", "account_favorites.py"
+        into "python"
+    }
+    from(new File(readerRoot, "web")) {
+        include "index.html", "favicon.svg", "styles.css", "app.js", "icons.js", "reader.js", "spread.mjs"
+        into "assets/web"
+    }
+}
+
+android {
+    namespace "io.github.cookiezalea.jmreader"
+    compileSdk 35
+    defaultConfig {
+        applicationId "io.github.cookiezalea.jmreader"
+        minSdk 24
+        targetSdk 35
+        versionCode versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+        versionName readerVersion
+        ndk { abiFilters "arm64-v8a", "x86_64" }
+    }
+    sourceSets.main.assets.srcDir(generated.map { it.dir("assets") })
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        if (System.getenv("JMREADER_BUILD_PYTHON")) buildPython(System.getenv("JMREADER_BUILD_PYTHON"))
+        pip {
+            install("requests>=2.31,<3")
+            install("lxml==5.3.0")
+            install("pillow==11.0.0")
+        }
+    }
+    sourceSets.main.srcDir(generated.get().dir("python").asFile)
+}
+tasks.configureEach {
+    if (name == "preBuild" || name.contains("Assets") || name.contains("Python")) dependsOn(prepareReader)
+}
+

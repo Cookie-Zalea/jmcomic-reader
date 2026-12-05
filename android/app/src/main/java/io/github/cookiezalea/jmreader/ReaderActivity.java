@@ -1,0 +1,189 @@
+package io.github.cookiezalea.jmreader;
+
+import android.app.Activity;
+import android.content.res.AssetManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.ProxyInfo;
+import android.text.TextUtils;
+import android.os.Build;
+import android.os.Bundle;
+import android.system.Os;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import com.chaquo.python.Python;
+import com.chaquo.python.android.AndroidPlatform;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class ReaderActivity extends Activity {
+    private static final ExecutorService STARTUP = Executors.newSingleThreadExecutor();
+    private FrameLayout root;
+    private TextView status;
+    private WebView web;
+    private View fullscreenView;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
+    private int previousUiFlags;
+
+    @Override protected void onCreate(Bundle savedState) {
+        super.onCreate(savedState);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.WHITE);
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (fullscreenView == null)
+                view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            else view.setPadding(0, 0, 0, 0);
+            return insets.consumeSystemWindowInsets();
+        });
+        status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setText("正在打开阅读器…");
+        root.addView(status);
+        setContentView(root);
+        STARTUP.execute(this::startReader);
+    }
+
+    private void startReader() {
+        try {
+            File directory = new File(getFilesDir(), "reader");
+            File assetsDir = new File(directory, "web");
+            if (!assetsDir.isDirectory() && !assetsDir.mkdirs())
+                throw new IllegalStateException("Cannot create reader directory");
+            AssetManager assets = getAssets();
+            for (String filename : assets.list("web")) {
+                File temp = new File(assetsDir, filename + ".new");
+                try (InputStream input = assets.open("web/" + filename);
+                     FileOutputStream output = new FileOutputStream(temp)) {
+                    byte[] buffer = new byte[16384];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                }
+                Os.rename(temp.getPath(), new File(assetsDir, filename).getPath());
+            }
+            if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
+            ConnectivityManager network = getSystemService(ConnectivityManager.class);
+            ProxyInfo proxy = network == null ? null : network.getDefaultProxy();
+            String proxyUrl = "", bypass = "";
+            if (proxy != null && proxy.getHost() != null && !proxy.getHost().isEmpty() && proxy.getPort() > 0) {
+                proxyUrl = "http://" + proxy.getHost() + ":" + proxy.getPort();
+                bypass = TextUtils.join(",", proxy.getExclusionList());
+            }
+            String result = Python.getInstance().getModule("mobile_backend")
+                    .callAttr("start", directory.getPath(), proxyUrl, bypass).toString();
+            JSONObject session = new JSONObject(result);
+            String url = session.getString("url");
+            String token = session.getString("token");
+            runOnUiThread(() -> openReader(url, token));
+        } catch (Exception error) {
+            android.util.Log.e("JMComicReader", "Cannot start local reader", error);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                status.setText("阅读器未启动。点此重试");
+                status.setOnClickListener(view -> {
+                    status.setOnClickListener(null);
+                    status.setText("正在打开阅读器…");
+                    STARTUP.execute(this::startReader);
+                });
+            });
+        }
+    }
+
+    private void openReader(String url, String token) {
+        if (isDestroyed() || isFinishing()) return;
+        final Uri origin = Uri.parse(url);
+        web = new WebView(this);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri dest = request.getUrl();
+                return !origin.getScheme().equals(dest.getScheme()) || !origin.getAuthority().equals(dest.getAuthority());
+            }
+            @Override public void onPageFinished(WebView view, String address) {
+                status.setVisibility(View.GONE);
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (fullscreenView != null) { callback.onCustomViewHidden(); return; }
+                fullscreenView = view;
+                fullscreenCallback = callback;
+                previousUiFlags = getWindow().getDecorView().getSystemUiVisibility();
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
+                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                web.setVisibility(View.GONE);
+                root.addView(view);
+                root.requestApplyInsets();
+            }
+            @Override public void onHideCustomView() { leaveFullscreen(); }
+        });
+        root.addView(web, 0);
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(web, false);
+        cookies.setCookie(url, "jmreader_access=" + token + "; HttpOnly; SameSite=Strict; Path=/", accepted -> {
+            if (isDestroyed() || isFinishing()) return;
+            if (accepted) web.loadUrl(url);
+            else status.setText("无法建立本地阅读会话，请重新打开应用。");
+        });
+    }
+
+    private void leaveFullscreen() {
+        if (fullscreenView == null) return;
+        root.removeView(fullscreenView);
+        fullscreenView = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        getWindow().getDecorView().setSystemUiVisibility(previousUiFlags);
+        web.setVisibility(View.VISIBLE);
+        root.requestApplyInsets();
+        WebChromeClient.CustomViewCallback callback = fullscreenCallback;
+        fullscreenCallback = null;
+        callback.onCustomViewHidden();
+    }
+
+    @Override public void onBackPressed() {
+        if (fullscreenView != null) { leaveFullscreen(); return; }
+        if (web == null) { super.onBackPressed(); return; }
+        web.evaluateJavascript("(function(){const s=document.querySelector('#sheet');" +
+                "if(s&&!s.hidden){document.querySelector('#sheet-close').click();return true;}" +
+                "if(location.hash.startsWith('#/read/')){document.querySelector('#reader-close').click();return true;}" +
+                "return false;})()", handled -> {
+            if (isDestroyed() || isFinishing() || "true".equals(handled)) return;
+            if (web.canGoBack()) web.goBack(); else finish();
+        });
+    }
+
+    @Override protected void onDestroy() {
+        if (fullscreenView != null) leaveFullscreen();
+        if (web != null) {
+            root.removeView(web);
+            web.destroy();
+        }
+        super.onDestroy();
+    }
+}
+
