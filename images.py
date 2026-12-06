@@ -86,6 +86,7 @@ class ImagePipeline:
     def __init__(self, source: JmSource, prepare_image: Callable[[bytes], bytes] | None = None):
         self.source = source
         self.prepare_image = prepare_image
+        self._long_page = None  # Compressed bytes for tiles of the most recently viewed long page.
         self._download_semaphore = threading.BoundedSemaphore(3)
         self._locks_guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
@@ -109,7 +110,7 @@ class ImagePipeline:
         raw = self.source.fetch_image_bytes(url)
         return self.prepare_image(raw) if self.prepare_image else raw
 
-    def get_image(self, photo_id: str, index: int) -> bytes:
+    def get_image(self, photo_id: str, index: int, *, persist: bool = False) -> bytes:
         if not self.source.active_domain:
             raise JmError("请先填写站点网址。", "unconfigured")
         photo_id = str(photo_id).strip()
@@ -120,14 +121,14 @@ class ImagePipeline:
             raise JmError("页码不正确。", "input")
 
         path = self.image_path(photo_id, index)
-        if path.exists() and path.stat().st_size > 1000:
+        if path.exists() and path.stat().st_size > 0:
             data = path.read_bytes()
             if data[:2] == b"\xff\xd8":
                 return data
 
         lock = self._lock_for(f"{photo_id}:{index}")
         with lock:
-            if path.exists() and path.stat().st_size > 1000:
+            if path.exists() and path.stat().st_size > 0:
                 data = path.read_bytes()
                 if data[:2] == b"\xff\xd8":
                     return data
@@ -136,7 +137,17 @@ class ImagePipeline:
             total = int(photo.get("total") or 0)
             if index > total:
                 raise JmError("页码超出范围。", "notfound", 404)
-            data = self.fetch_page(photo, index)
+            source_key = (self.source.http, photo_id, index)
+            long_page = self._long_page
+            if long_page and long_page[0] == source_key:
+                data = long_page[1]
+            else:
+                data = self.fetch_page(photo, index)
+                with Image.open(io.BytesIO(data)) as page:
+                    if page.height > 12000 and len(data) <= 24 * 1024 * 1024:
+                        self._long_page = (source_key, data)
+            if not persist:
+                return data
 
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".part")
@@ -179,18 +190,10 @@ class ImagePipeline:
                     image.load()
                     if top >= image.height:
                         raise JmError("图片分段超出范围。", "notfound", 404)
-                    tile_dir.mkdir(parents=True, exist_ok=True)
-                    count = (image.height + 4095) // 4096
-                    for tile_index in range(count):
-                        y = tile_index * 4096
-                        tile = image.crop((0, y, image.width, min(y + 4096, image.height)))
-                        output = io.BytesIO()
-                        tile.save(output, "JPEG", quality=92)
-                        path = tile_dir / f"{tile_index:05d}.jpg"
-                        temp = path.with_suffix(".part")
-                        temp.write_bytes(output.getvalue())
-                        os.replace(temp, path)
-                return tile_path.read_bytes()
+                    tile = image.crop((0, top, image.width, min(top + height, image.height)))
+                    output = io.BytesIO()
+                    tile.save(output, "JPEG", quality=92)
+                    return output.getvalue()
             except JmError:
                 raise
             except Exception as exc:
@@ -219,9 +222,6 @@ class ImagePipeline:
                 data = buffer.getvalue()
             except Exception as exc:
                 raise JmError("封面解码失败。", "image") from exc
-            tmp = path.with_suffix(".part")
-            tmp.write_bytes(data)
-            os.replace(tmp, path)
             return data
 
     def cache_stats(self) -> dict[str, Any]:
@@ -243,6 +243,7 @@ class ImagePipeline:
             if any(t.get("state") in ("running", "cancelling") for t in self._tasks.values()):
                 raise JmError("还有下载任务在跑，等它结束或先取消。", "busy")
             self._tasks.clear()
+            self._long_page = None
         removed = 0
         for child in list(CACHE_DIR.iterdir()):
             try:
@@ -316,7 +317,7 @@ class ImagePipeline:
                 if task["cancel"].is_set():
                     return False
                 try:
-                    self.get_image(photo_id, index)
+                    self.get_image(photo_id, index, persist=True)
                     return True
                 except Exception:
                     return False
@@ -385,7 +386,7 @@ class ImagePipeline:
         folder = IMAGES_DIR / IMAGE_CACHE_VERSION / str(photo_id)
         if not folder.exists():
             return 0
-        return sum(1 for path in folder.glob("*.jpg") if path.stat().st_size > 1000)
+        return sum(1 for path in folder.glob("*.jpg") if path.stat().st_size > 0)
 
     def export_chapter(self, photo_id: str, total: int, title: str) -> tuple[Path, str]:
         photo_id = str(photo_id).strip()
@@ -393,7 +394,7 @@ class ImagePipeline:
             raise JmError("章节编号不正确。", "input")
         folder = IMAGES_DIR / IMAGE_CACHE_VERSION / photo_id
         files = [folder / f"{index:05d}.jpg" for index in range(1, total + 1)]
-        if any(not path.is_file() or path.stat().st_size <= 1000 for path in files):
+        if any(not path.is_file() or path.stat().st_size <= 0 for path in files):
             raise JmError("请先完成本话缓存，再导出下载。", "incomplete")
 
         output_dir = CACHE_DIR / "downloads"

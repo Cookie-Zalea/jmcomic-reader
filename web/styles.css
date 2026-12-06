@@ -1373,6 +1373,11 @@ kbd {
 }
 
 .catalog-controls { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin-bottom: 22px; }
+.weekly-picker input { width: min(280px, 100%); margin: 6px 0; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 5px; }
+.weekly-issues { max-height: min(36vh, 320px); overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 12px; padding: 4px; }
+.weekly-issues a { display: block; border-radius: 4px; }
+.catalog-controls .weekly-issues a { padding: 8px; }
+.weekly-issues a:hover, .weekly-issues a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
 .catalog-controls:empty { display: none; }
 .tag-group { display: grid; grid-template-columns: minmax(110px, 16%) 1fr; gap: 18px; padding: 18px 0; border-top: 1px solid var(--line); }
 .tag-group h2 { font-size: 15px; font-weight: 600; }

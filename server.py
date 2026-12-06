@@ -292,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
                 mobile = bool(self.ctx.access_token)
                 if method == "GET":
                     status = self.ctx.downloads.status(key)
-                    if mobile and status["state"] == "idle" and (self.ctx.downloads.library / (key + ".cbz")).is_file():
+                    if mobile and status["state"] == "idle" and self.ctx.downloads.exists(key):
                         status = {"key": key, "state": "done"}
                 else:
                     if self.headers.get_content_type() != "application/json":
@@ -302,7 +302,8 @@ class Handler(BaseHTTPRequestHandler):
                     snapshot.configure(auto_route=source.allow_fallback, lines=list(source.lines), shunt=source.shunt)
                     snapshot.image_origin = source.image_origin
                     pipeline = ImagePipeline(snapshot, self.ctx.images.prepare_image)
-                    status = self.ctx.downloads.start(key, album_id, pipeline, mobile, source.http.retired.is_set)
+                    status = self.ctx.downloads.start(key, album_id, pipeline, mobile, source.http.retired.is_set,
+                                                      self.ctx.store.get()["settings"]["downloadFormat"])
             self._json(status)
             return
 

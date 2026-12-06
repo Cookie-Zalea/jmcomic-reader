@@ -68,6 +68,7 @@ class StateStore:
                 "accountName": _as_str(settings.get("accountName"))[:100] if domain and settings.get("cookie") else "",
                 "autoRoute": _as_bool(settings.get("autoRoute"), True),
                 "direction": settings.get("direction") if settings.get("direction") in ("rtl", "ltr") else base["settings"]["direction"],
+                "downloadFormat": "cbz" if settings.get("downloadFormat") == "cbz" else "jpg",
                 "mode": settings.get("mode") if settings.get("mode") in ("double", "single", "scroll") else "double",
                 "coverAlone": _as_bool(settings.get("coverAlone"), True),
                 "onboardingComplete": _as_bool(settings.get("onboardingComplete"), False),

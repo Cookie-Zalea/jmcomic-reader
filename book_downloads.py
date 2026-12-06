@@ -1,4 +1,5 @@
 """Save complete books independently of disposable reading caches."""
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -43,14 +44,17 @@ class BookDownloads:
         with self.lock:
             return dict(self.jobs.get(key, {"state": "idle"}))
 
-    def start(self, key, album_id, pipeline, mobile, cancelled):
+    def exists(self, key):
+        return (self.library / key / "book.json").is_file() or (self.library / (key + ".cbz")).is_file()
+
+    def start(self, key, album_id, pipeline, mobile, cancelled, download_format="jpg"):
         with self.lock:
             if self.status(key)["state"] in ("choosing", "running"):
                 return self.status(key)
-            if mobile and (self.library / (key + ".cbz")).is_file():
+            if mobile and self.exists(key):
                 return {"state": "done", "key": key}
             job = self.jobs[key] = {"key": key, "state": "running" if mobile else "choosing"}
-        threading.Thread(target=self._save, args=(job, album_id, pipeline, mobile, cancelled),
+        threading.Thread(target=self._save, args=(job, album_id, pipeline, mobile, cancelled, download_format),
                          name="book-download", daemon=True).start()
         return self.status(key)
 
@@ -58,8 +62,7 @@ class BookDownloads:
         with self.lock:
             job.update(fields)
 
-    def _save(self, job, album_id, pipeline, mobile, cancelled):
-        temp = None
+    def _save(self, job, album_id, pipeline, mobile, cancelled, download_format):
         try:
             directory = self.library if mobile else choose_folder()
             if directory is None:
@@ -75,9 +78,19 @@ class BookDownloads:
             check_source()
             album = pipeline.source.album(album_id)
             book = {"key": job["key"], "albumId": album_id, "title": album["title"], "chapters": []}
-            with tempfile.NamedTemporaryFile(dir=directory, prefix=".jmreader-", suffix=".part", delete=False) as output:
-                temp = Path(output.name)
-                with zipfile.ZipFile(output, "w") as archive:
+            extension = ".cbz" if download_format == "cbz" else ""
+            with tempfile.TemporaryDirectory(dir=directory, prefix=".jmreader-") as staging:
+                temp = Path(staging) / ("book" + extension)
+                if not extension:
+                    temp.mkdir()
+                container = zipfile.ZipFile(temp, "w") if extension else nullcontext()
+                with container as archive:
+                    def write(name, data):
+                        if archive is not None:
+                            archive.writestr(name, data)
+                        else:
+                            (temp / name).write_bytes(data)
+
                     for number, chapter in enumerate(album["chapters"], 1):
                         check_source()
                         photo = pipeline.source.photo(chapter["photoId"])
@@ -85,42 +98,44 @@ class BookDownloads:
                         if not total:
                             raise JmError("章节没有可下载的图片。", "empty")
                         prefix = f"{number:05d}"
+                        if not extension:
+                            (temp / prefix).mkdir()
                         if mobile:
                             book["chapters"].append({"photoId": photo["photoId"], "title": chapter["title"],
                                                      "total": total, "longStrip": photo["longStrip"], "prefix": prefix})
                         for page in range(1, total + 1):
                             check_source()
                             self._update(job, chapter=number, chapters=len(album["chapters"]), page=page, total=total)
-                            archive.writestr(f"{prefix}/{page:05d}.jpg", pipeline.fetch_page(photo, page))
+                            write(f"{prefix}/{page:05d}.jpg", pipeline.fetch_page(photo, page))
                     if not album["chapters"]:
                         raise JmError("没有可下载的章节。", "empty")
                     if mobile:
-                        archive.writestr("book.json", json.dumps(book, ensure_ascii=False))
-            check_source()
-            if mobile:
-                target = directory / (job["key"] + ".cbz")
-                os.replace(temp, target)
-            else:
-                title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", album["title"]).strip(" .")[:96]
-                stem = f"JM{album_id} - {title or album_id}"
-                target = directory / (stem + ".cbz")
-                number = 1
-                while True:
-                    try:
-                        os.rename(temp, target)  # On Windows, never replaces an existing file.
-                        break
-                    except FileExistsError:
-                        number += 1
-                        target = directory / f"{stem} ({number}).cbz"
+                        write("book.json", json.dumps(book, ensure_ascii=False).encode("utf-8"))
+                check_source()
+                if mobile:
+                    target = directory / (job["key"] + extension)
+                    os.replace(temp, target)
+                else:
+                    title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", album["title"]).strip(" .")[:96]
+                    stem = f"JM{album_id} - {title or album_id}"
+                    number = 1
+                    while True:
+                        suffix = f" ({number})" if number > 1 else ""
+                        target = directory / (stem + suffix + extension)
+                        try:
+                            os.rename(temp, target)
+                            break
+                        except FileExistsError:
+                            number += 1
             self._update(job, state="done", filename=target.name)
         except Exception as exc:
             self._update(job, state="error", message=getattr(exc, "message", "下载失败，请检查网络与剩余空间后重试。"))
-        finally:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
 
     def book(self, key):
         try:
+            manifest = self.library / key / "book.json"
+            if manifest.is_file():
+                return json.loads(manifest.read_text(encoding="utf-8"))
             with zipfile.ZipFile(self.library / (key + ".cbz")) as archive:
                 return json.loads(archive.read("book.json"))
         except (OSError, KeyError, ValueError, zipfile.BadZipFile) as exc:
@@ -128,7 +143,8 @@ class BookDownloads:
 
     def books(self):
         result = []
-        for path in sorted(self.library.glob("*.cbz"), key=lambda p: p.stat().st_mtime, reverse=True):
+        paths = [*self.library.glob("*.cbz"), *(f.parent for f in self.library.glob("*/book.json"))]
+        for path in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True):
             if re.fullmatch(r"[0-9a-f]{24}", path.stem):
                 result.append(self.book(path.stem))
         return result
@@ -138,5 +154,8 @@ class BookDownloads:
         chapter = next((c for c in book["chapters"] if c["photoId"] == photo_id), None)
         if chapter is None or not 1 <= index <= chapter["total"]:
             raise JmError("下载文件中没有这一页。", "notfound")
+        filename = f"{chapter['prefix']}/{index:05d}.jpg"
+        if (self.library / key).is_dir():
+            return (self.library / key / filename).read_bytes()
         with zipfile.ZipFile(self.library / (key + ".cbz")) as archive:
-            return archive.read(f"{chapter['prefix']}/{index:05d}.jpg")
+            return archive.read(filename)

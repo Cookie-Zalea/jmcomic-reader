@@ -35,7 +35,6 @@ export const Reader = {
   downloadTimer: 0,
   scrollSaveAt: 0,
   loadToken: 0,
-  preloads: new Set(),
   scrollHandler: null,
   drag: null,
   keyHandler: null,
@@ -235,7 +234,6 @@ export const Reader = {
     this.units = [];
     this.ui = 0;
     this.page = 0;
-    this.preloads.clear();
     this.scrollBuiltFor = null;
     clearInterval(this.downloadTimer);
     this.downloadTimer = 0;
@@ -404,7 +402,6 @@ export const Reader = {
     this.applyZoom();
     this.updateProgressUI(unit);
     this.updateModeLabels();
-    this.prefetchAround();
   },
 
   clearSlot(slot) {
@@ -502,29 +499,6 @@ export const Reader = {
     e.cover.classList.toggle("is-on", this.coverAlone);
     e.swap.classList.toggle("is-on", this.swap);
     e.zoom.textContent = this.zoom === 1 ? "适应高度" : `${Math.round(this.zoom * 100)}%`;
-  },
-
-  prefetchAround() {
-    if (!this.photo) return;
-    const total = this.photo.total;
-    const targets = [this.ui, this.ui + 1, this.ui + 2, this.ui - 1];
-    for (const index of targets) {
-      const unit = this.units[index];
-      if (!unit) continue;
-      for (const page of unit) {
-        if (page < 0 || page >= total) continue;
-        const url = this.imageUrl(page);
-        if (this.preloads.has(url)) continue;
-        this.preloads.add(url);
-        const img = new Image();
-        img.src = url;
-        if (img.decode) img.decode().catch(() => {});
-      }
-    }
-    if (this.preloads.size > 48) {
-      const first = this.preloads.values().next().value;
-      if (first) this.preloads.delete(first);
-    }
   },
 
   // ---- navigation -----------------------------------------------------------

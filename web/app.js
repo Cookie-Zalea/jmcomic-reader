@@ -1314,6 +1314,32 @@ function tagFilters(groups, params, applied) {
   return panel;
 }
 
+function weeklyPicker(editions, issue) {
+  const current = editions.find(edition => edition.id === issue) || (!issue && editions[0]);
+  const selectedLabel = current?.number ? `第 ${current.number} 期` : current?.label || "当前期";
+  const search = el("input", { type: "search", inputmode: "numeric", placeholder: "输入期号",
+    "aria-label": "搜索期号", autocomplete: "off" });
+  const list = el("div", { class: "weekly-issues" });
+  function filter() {
+    const query = search.value.trim().replace(/^第\s*|\s*期$/g, "").trim();
+    const matches = editions.filter(edition => !query || (edition.number || edition.label).includes(query));
+    if (/^\d+$/.test(query)) matches.sort((a, b) => Number(b.number === query) - Number(a.number === query));
+    list.replaceChildren(...matches.map(edition => el("a", {
+      href: `#/weekly?issue=${edition.id}`, "aria-current": current?.id === edition.id ? "page" : null,
+      text: edition.label
+    })));
+    if (!matches.length) list.appendChild(el("p", { class: "hint", text: "没有找到这一期" }));
+  }
+  search.addEventListener("input", filter);
+  const picker = el("details", { class: "weekly-picker", open: !issue },
+    el("summary", { text: `选择期数 · ${selectedLabel}` }), search, list);
+  list.addEventListener("click", event => {
+    if (event.target.closest("a")) picker.open = false;
+  });
+  filter();
+  return picker;
+}
+
 async function renderCatalog(path, params, token) {
   const weekly = path === "/weekly";
   const title = weekly ? "每周必看" : "类型";
@@ -1338,11 +1364,7 @@ async function renderCatalog(path, params, token) {
     const data = await api(weekly ? `/api/weekly?issue=${encodeURIComponent(issue)}` : `/api/filter?${params}`);
     if (token !== renderToken) return;
     if (weekly && data.issues.length) {
-      const select = el("select", { "aria-label": "选择期数" });
-      for (const edition of data.issues) select.appendChild(el("option", { value: edition.id, text: edition.label }));
-      select.value = issue || data.issues[0].id;
-      select.addEventListener("change", () => { location.hash = `#/weekly?issue=${select.value}`; });
-      controls.appendChild(select);
+      controls.appendChild(weeklyPicker(data.issues, issue));
     }
     holder.replaceChildren(data.items.length ? cardsGrid(data.items) : statusPage("本页没有匹配的作品",
       data.hasNext ? "可查看下一页或调整筛选条件。" : "可以调整筛选条件。"));
@@ -1454,6 +1476,7 @@ function renderOnboarding() {
     el("label", { class: "field" }, el("span", { text: "站点网址" }), site),
     choices("mode", "阅读模式", settings.mode || "double", [["single", "单页"], ["double", "双页"], ["scroll", "滚动"]]),
     choices("direction", "翻页方向", settings.direction || "ltr", [["ltr", "中文式 · 从左到右"], ["rtl", "日漫式 · 从右到左"]]),
+    choices("downloadFormat", "下载格式", settings.downloadFormat || "jpg", [["jpg", "JPG 图片（按章节保存）"], ["cbz", "CBZ 漫画文件"]]),
     el("h2", { text: "站点账号（可选）" }),
     el("label", { class: "field" }, el("span", { text: "账号" }), user),
     el("label", { class: "field" }, el("span", { text: "密码" }), password),
@@ -1471,7 +1494,7 @@ function renderOnboarding() {
     feedback.textContent = signIn ? "正在登录…" : "正在保存…";
     try {
       await applySourceSettings({ domain: site.value.trim(), mode: form.elements.mode.value,
-        direction: form.elements.direction.value, onboardingComplete: !signIn });
+        direction: form.elements.direction.value, downloadFormat: form.elements.downloadFormat.value, onboardingComplete: !signIn });
       if (signIn) {
         const result = await api("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username, password: password.value, domain: state.settings.domain }) });
@@ -1664,6 +1687,7 @@ function fillSettings() {
   $("set-proxy").value = s.proxy || "";
   $("set-cookie").value = s.cookie || "";
   $("set-direction").value = s.direction === "rtl" ? "rtl" : "ltr";
+  $("set-download-format").value = s.downloadFormat || "jpg";
   $("set-mode").value = ["double", "single", "scroll"].includes(s.mode) ? s.mode : "double";
   $("set-cover").checked = s.coverAlone !== false;
   $("conn-status").textContent = "";
@@ -1739,6 +1763,7 @@ async function saveSettings() {
     accountName: cookie === state.settings.cookie ? state.settings.accountName : "",
     direction: $("set-direction").value,
     mode: $("set-mode").value,
+    downloadFormat: $("set-download-format").value,
     coverAlone: $("set-cover").checked,
   };
   try {

@@ -717,12 +717,25 @@ class JmSource:
         markup = self._get_text(f"/week/{issue}" if issue else "/week")
         doc = lxml_html.fromstring(markup)
         issues = {}
-        for link in doc.xpath('//a[starts-with(@href, "/week/")]'):
-            match = re.fullmatch(r"/week/([0-9]+)", link.get("href"))
-            if match and _text(link):
-                issues[match[1]] = _text(link)
-        result = {"items": parse_cards(markup, self.active_domain),
-                  "issues": [{"id": ident, "label": label} for ident, label in issues.items()]}
+        for link in doc.xpath('//a[@href]'):
+            target = urlparse(link.get("href"))
+            match = re.fullmatch(r"/week/([0-9]{1,9})/?", target.path)
+            label = _text(link)
+            if not match or match[1] == "0" or "type" in parse_qs(target.query) or not label:
+                continue
+            number = re.search(r"第\s*([0-9]+)\s*期", label)
+            issues.setdefault(match[1], {"id": match[1], "label": label,
+                                          "number": number[1] if number else ""})
+        editions = list(issues.values())
+        # Some historical pages only link to adjacent issues.
+        if issue:
+            try:
+                directory = self.weekly()["issues"]
+                editions = list({entry["id"]: entry for entry in [*editions, *directory]}.values())
+            except JmError:
+                pass
+        editions.sort(key=lambda entry: int(entry["number"] or entry["id"]), reverse=True)
+        result = {"items": parse_cards(markup, self.active_domain), "issues": editions}
         self._cache_set(key, result)
         return result
 

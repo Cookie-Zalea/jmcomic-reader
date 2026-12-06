@@ -73,6 +73,25 @@ class DecodeTest(unittest.TestCase):
         decoded = decode_image(buffer.getvalue(), 220980, 100, "00001.webp")
         self.assertEqual(decoded.size, (30, 40))
 
+    def test_browsing_writes_no_page_cover_or_tile_until_explicit_cache(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = io.BytesIO()
+            Image.new("RGB", (16, 13001)).save(data, "PNG")
+            source = Mock(active_domain="reader.test")
+            source.photo.return_value = {"total": 1, "photoId": "1", "urls": ["https://reader.test/1.png"]}
+            source.fetch_image_bytes.return_value = data.getvalue()
+            with patch("images.IMAGES_DIR", root / "images"), patch("images.ASSETS_DIR", root / "covers"):
+                pipeline = ImagePipeline(source)
+                pipeline.get_image("1", 1)
+                pipeline.get_image_tile("1", 1, 4096, 4096)
+                pipeline.get_asset("https://reader.test/cover.png")
+                self.assertFalse(any(p.is_file() for p in root.rglob("*")))
+                pipeline.get_image("1", 1, persist=True)
+                self.assertEqual(pipeline.cached_pages("1"), 1)
+                self.assertEqual(source.fetch_image_bytes.call_count, 2)
+
     def test_tall_image_tile_contains_the_requested_vertical_segment(self):
         image = Image.new("RGB", (40, 9000), (32, 128, 224))
         buffer = io.BytesIO()

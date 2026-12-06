@@ -7,6 +7,14 @@ from jm_source import JmError, JmSource, parse_tag_groups
 
 
 class CatalogTests(unittest.TestCase):
+    def test_weekly_links_follow_the_displayed_number_and_keep_the_archive(self):
+        source = JmSource("reader.test")
+        directory = '<a href="/week/269/">2026第268 期</a><a href="/week/3">第2期</a><a href="/week/0?type=manga">日漫</a>'
+        with patch.object(source, "_get_text", side_effect=lambda url: directory if url == "/week" else "<html></html>") as fetch:
+            older = source.weekly("3")
+            self.assertEqual([(e["number"], e["id"]) for e in older["issues"]], [("268", "269"), ("2", "3")])
+            self.assertEqual(fetch.call_args_list[0].args, ("/week/3",))
+
     def test_tag_directory_reads_queries_and_skips_album_navigation(self):
         markup = '''<h4>主题</h4><ul class="btn-toolbar btnmg">
           <li><a href="/search/photos?search_query=%E6%97%A5%E5%B8%B8">日常</a></li>

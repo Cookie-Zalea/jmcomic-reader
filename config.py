@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP_NAME = "JMComic 阅读器"
-VERSION = "1.3.5"
+VERSION = "1.3.6"
 API_VERSION = 6
 
 ROOT = Path(os.environ.get("JMREADER_APP_DIR") or Path(__file__).resolve().parent)
@@ -39,6 +39,7 @@ DEFAULT_STATE = {
         "theme": "light",
         "direction": "ltr",
         "mode": "double",
+        "downloadFormat": "jpg",
         "coverAlone": True,
         "onboardingComplete": False,
     },

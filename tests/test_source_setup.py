@@ -55,6 +55,12 @@ class SourceSetupTests(unittest.TestCase):
                 self.assertEqual(self.client.put(self.base + "state", json=saved).status_code, 409)
         self.assertEqual(self.store.get()["history"][0]["albumTitle"], "saved")
 
+    def test_download_format_defaults_and_persists_after_restart(self):
+        self.assertEqual(self.store.get()["settings"]["downloadFormat"], "jpg")
+        for selected in ("cbz", "jpg"):
+            self.client.put(self.base + "settings", json={"downloadFormat": selected}).raise_for_status()
+            self.assertEqual(StateStore(Path(self.tmp.name) / "state.json").get()["settings"]["downloadFormat"], selected)
+
     def test_mobile_backend_requires_its_private_webview_session(self):
         self.ctx.access_token = "test-session"
         self.assertEqual(self.client.get(self.base+"state").status_code, 403)
@@ -63,12 +69,11 @@ class SourceSetupTests(unittest.TestCase):
 
     def test_cbz_endpoint_returns_a_downloadable_attachment(self):
         self.source.configure("reader.test", "", "", True, [], "")
-        with tempfile.TemporaryDirectory() as temporary:
-            archive = Path(temporary) / "chapter.cbz"
-            archive.write_bytes(b"cbz-content")
-            with patch.object(self.ctx.images, "export_chapter", return_value=(archive, "测试章节.cbz")) as export:
-                response = self.client.get(self.base + "download/123/cbz?total=2&title=test", timeout=4)
-                export.assert_called_once_with("123", 2, "test")
+        archive = Path(self.tmp.name) / "chapter.cbz"
+        archive.write_bytes(b"cbz-content")
+        with patch.object(self.ctx.images, "export_chapter", return_value=(archive, "测试章节.cbz")) as export:
+            response = self.client.get(self.base + "download/123/cbz?total=2&title=test", timeout=4)
+            export.assert_called_once_with("123", 2, "test")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b"cbz-content")
         self.assertIn("attachment;", response.headers["Content-Disposition"])

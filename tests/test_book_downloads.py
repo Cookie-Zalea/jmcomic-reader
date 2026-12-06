@@ -22,8 +22,8 @@ class BookDownloadsTest(unittest.TestCase):
         self.pipeline.source.photo.side_effect = lambda n: {"photoId": n, "total": 2, "longStrip": False}
         self.pipeline.fetch_page.side_effect = lambda photo, page: f"{photo['photoId']}-{page}".encode()
 
-    def finish(self, mobile):
-        self.shelf.start(self.key, "7", self.pipeline, mobile, lambda: False)
+    def finish(self, mobile, download_format='jpg'):
+        self.shelf.start(self.key, "7", self.pipeline, mobile, lambda: False, download_format)
         for _ in range(500):
             status = self.shelf.status(self.key)
             if status["state"] not in ("running", "choosing"):
@@ -43,10 +43,27 @@ class BookDownloadsTest(unittest.TestCase):
         self.assertEqual([c["photoId"] for c in book["chapters"]], ["3", "1"])
         self.assertEqual(reopened.page(self.key, "1", 2), b"1-2")
 
+    def test_windows_defaults_to_jpg_and_does_not_overwrite(self):
+        target = self.root / "chosen"
+        with patch("book_downloads.choose_folder", return_value=target):
+            for _ in range(2):
+                self.assertEqual(self.finish(False)["state"], "done")
+        folders = list(target.iterdir())
+        self.assertEqual(len(folders), 2)
+        for folder in folders:
+            self.assertEqual([p.read_bytes() for p in sorted(folder.glob("*/*.jpg"))],
+                             [b"3-1", b"3-2", b"1-1", b"1-2"])
+
+    def test_android_can_still_read_cbz_downloads(self):
+        self.assertEqual(self.finish(True, "cbz")["state"], "done")
+        reopened = BookDownloads(self.shelf.library)
+        self.assertEqual(reopened.books()[0]["key"], self.key)
+        self.assertEqual(reopened.page(self.key, "1", 2), b"1-2")
+
     def test_windows_saves_all_pages_to_selected_folder(self):
         target = self.root / "chosen"
         with patch("book_downloads.choose_folder", return_value=target):
-            self.assertEqual(self.finish(False)["state"], "done")
+            self.assertEqual(self.finish(False, "cbz")["state"], "done")
         archive, = target.iterdir()
         with zipfile.ZipFile(archive) as book:
             self.assertEqual([book.read(p) for p in book.namelist()], [b"3-1", b"3-2", b"1-1", b"1-2"])
