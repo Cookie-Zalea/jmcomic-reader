@@ -229,6 +229,7 @@ export const Reader = {
 
   async open(ctx) {
     this.ctx = ctx;
+    this.els.download.hidden = Boolean(ctx.downloadKey);
     this.isOpen = true;
     this.photo = null;
     this.units = [];
@@ -281,7 +282,7 @@ export const Reader = {
     this.hideError();
     this.showLoading();
     try {
-      const photo = await this.app.api(`/api/photo/${this.ctx.photoId}`);
+      const photo = this.ctx.localPhoto || await this.app.api(`/api/photo/${this.ctx.photoId}`);
       if (token !== this.loadToken || !this.isOpen) return;
       if (!photo || !photo.total) throw new Error("这一话没有可读的图片。");
       this.photo = photo;
@@ -415,7 +416,8 @@ export const Reader = {
   },
 
   imageUrl(index) {
-    return `/api/image/${this.photo.photoId}/${index + 1}`;
+    const base = this.ctx.downloadKey ? `/api/downloads/${this.ctx.downloadKey}/image` : "/api/image";
+    return `${base}/${this.photo.photoId}/${index + 1}`;
   },
 
   mountPage(slot, index, bust = false) {
@@ -954,7 +956,7 @@ export const Reader = {
         const holder = document.createElement("div");
         holder.className = "scroll-page";
         holder.dataset.index = String(index);
-        const photoId = this.photo.photoId;
+        const pageUrl = this.imageUrl(index);
         const img = document.createElement("img");
         img.alt = `第 ${index + 1} 页`;
         img.loading = index < 3 ? "eager" : "lazy";
@@ -974,7 +976,7 @@ export const Reader = {
             tile.loading = "lazy";
             tile.decoding = "async";
             tile.draggable = false;
-            tile.src = `/api/image/${photoId}/${index + 1}/tile?top=${top}&height=4096`;
+            tile.src = `${pageUrl}/tile?top=${top}&height=4096`;
             tiles.push(tile);
           }
           holder.replaceChildren(...tiles);
@@ -1042,16 +1044,16 @@ export const Reader = {
       return;
     }
     if (task && task.state === "done" && (!task.failed || task.failed === 0)) {
-      button.textContent = "保存为 CBZ";
-      button.disabled = false;
+      button.textContent = "已缓存";
+      button.disabled = true;
       return;
     }
     if (this.photo && this.photo.cachedPages === this.photo.total) {
-      button.textContent = "保存为 CBZ";
-      button.disabled = false;
+      button.textContent = "已缓存";
+      button.disabled = true;
       return;
     }
-    button.textContent = "下载本话";
+    button.textContent = "缓存本话";
     button.disabled = false;
     if (forcePoll && this.downloadTimer) {
       clearInterval(this.downloadTimer);
@@ -1063,10 +1065,6 @@ export const Reader = {
     if (!this.photo) return;
     const photoId = this.photo.photoId;
     const current = this.photo.download || {};
-    if ((current.state === "done" && !current.failed) || this.photo.cachedPages === this.photo.total) {
-      this.downloadChapter();
-      return;
-    }
     if (current.state === "running" || current.state === "cancelling") {
       this.app.toast("正在缓存，稍等。");
       return;
@@ -1103,18 +1101,6 @@ export const Reader = {
     } catch (error) {
       this.app.toast(error.message || "缓存失败。", "error");
     }
-  },
-
-  downloadChapter() {
-    if (!this.photo) return;
-    const link = document.createElement("a");
-    const query = new URLSearchParams({ total: String(this.photo.total), title: this.photo.name || "" });
-    link.href = `/api/download/${this.photo.photoId}/cbz?${query}`;
-    link.download = `${this.photo.name || this.photo.photoId}.cbz`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    this.app.toast("正在保存本话 CBZ 文件。");
   },
 
   // ---- errors ---------------------------------------------------------------

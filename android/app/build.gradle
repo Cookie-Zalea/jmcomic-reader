@@ -11,7 +11,7 @@ def generated = layout.buildDirectory.dir("generated/reader")
 def prepareReader = tasks.register("prepareReader", Sync) {
     into generated
     from(readerRoot) {
-        include "config.py", "jm_source.py", "images.py", "state_store.py", "server.py", "entry_probe.py", "account_favorites.py"
+        include "config.py", "jm_source.py", "images.py", "state_store.py", "server.py", "entry_probe.py", "book_downloads.py", "account_favorites.py"
         into "python"
     }
     from(new File(readerRoot, "web")) {

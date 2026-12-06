@@ -32,6 +32,7 @@
           <a href="#/types" data-nav="types">类型</a>
           <a href="#/shelf" data-nav="shelf">书架</a>
           <a href="#/history" data-nav="history">阅读记录</a>
+          <a href="#/downloads" data-nav="downloads" id="downloads-nav" hidden>下载</a>
         </nav>
 
         <form id="search-form" class="search" role="search">
@@ -122,7 +123,7 @@
           <button class="reader-mode-btn" id="reader-cover" type="button">首页单页</button>
           <button class="reader-mode-btn" id="reader-swap" type="button">左右互换</button>
           <button class="reader-mode-btn" id="reader-zoom" type="button">适应高度</button>
-          <button class="reader-mode-btn" id="reader-download" type="button">下载本话</button>
+          <button class="reader-mode-btn" id="reader-download" type="button">缓存本话</button>
         </div>
       </div>
 
@@ -246,7 +247,7 @@
         <h3>缓存</h3>
         <p class="cache-line"><span id="cache-info">正在计算…</span></p>
         <button class="btn btn-ghost" id="clear-cache" type="button">清理缓存</button>
-        <p class="hint">缓存按章节保存在本机，清理后下次打开需要重新下载。</p>
+        <p class="hint">缓存按章节保存在本机，清理后，已下载的漫画仍会保留。</p>
       </section>
 
       <section class="sheet-section about">

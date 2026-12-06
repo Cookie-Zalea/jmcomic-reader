@@ -238,7 +238,7 @@ public final class ReaderActivity extends Activity {
         if (web == null) { super.onBackPressed(); return; }
         web.evaluateJavascript("(function(){const s=document.querySelector('#sheet');" +
                 "if(s&&!s.hidden){document.querySelector('#sheet-close').click();return true;}" +
-                "if(location.hash.startsWith('#/read/')){document.querySelector('#reader-close').click();return true;}" +
+                "if(!document.querySelector('#reader').hidden){document.querySelector('#reader-close').click();return true;}" +
                 "return false;})()", handled -> {
             if (isDestroyed() || isFinishing() || "true".equals(handled)) return;
             if (web.canGoBack()) web.goBack(); else finish();

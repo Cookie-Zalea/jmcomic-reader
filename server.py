@@ -21,6 +21,7 @@ from http.server import HTTPServer
 from config import API_VERSION, DEFAULT_STATE, INSTALL_ID, VERSION, WEB_DIR, normalize_domain
 from account_favorites import AccountFavorites
 from images import ImagePipeline
+from book_downloads import BookDownloads
 from entry_probe import measure_images, measure_lines
 from jm_source import CATEGORIES, JmError, JmSource
 from state_store import StateStore
@@ -61,6 +62,7 @@ class AppContext:
     port: int
     access_token: str = ""
     config_lock: Any = field(default_factory=threading.RLock)
+    downloads: BookDownloads = field(default_factory=BookDownloads)
     favorites_lock: Any = field(default_factory=threading.Lock)
 
 
@@ -227,6 +229,7 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "version": VERSION,
                     "apiVersion": API_VERSION,
+                    "downloadLibrary": bool(self.ctx.access_token),
                     "installId": INSTALL_ID,
                     "port": self.ctx.port,
                     "domain": self.ctx.source.active_domain,
@@ -279,6 +282,57 @@ class Handler(BaseHTTPRequestHandler):
 
         if not self.ctx.source.preferred_domain:
             raise JmError("请先填写站点网址。", "unconfigured")
+
+        match = re.fullmatch(r"/api/book-download/(\d+)", path)
+        if match and method in ("GET", "POST"):
+            album_id = match.group(1)
+            with self.ctx.config_lock:
+                source = self.ctx.source
+                key = self.ctx.downloads.key(source.preferred_domain, album_id)
+                mobile = bool(self.ctx.access_token)
+                if method == "GET":
+                    status = self.ctx.downloads.status(key)
+                    if mobile and status["state"] == "idle" and (self.ctx.downloads.library / (key + ".cbz")).is_file():
+                        status = {"key": key, "state": "done"}
+                else:
+                    if self.headers.get_content_type() != "application/json":
+                        raise JmError("请求格式错误。", "input")
+                    self._read_json()
+                    snapshot = JmSource(source.active_domain, source.http.proxy, source.http.cookie)
+                    snapshot.configure(auto_route=source.allow_fallback, lines=list(source.lines), shunt=source.shunt)
+                    snapshot.image_origin = source.image_origin
+                    pipeline = ImagePipeline(snapshot, self.ctx.images.prepare_image)
+                    status = self.ctx.downloads.start(key, album_id, pipeline, mobile, source.http.retired.is_set)
+            self._json(status)
+            return
+
+        if self.ctx.access_token and method == "GET":
+            if path == "/api/downloads":
+                self._json(self.ctx.downloads.books())
+                return
+            match = re.fullmatch(r"/api/downloads/([a-f0-9]{24})", path)
+            if match:
+                self._json(self.ctx.downloads.book(match.group(1)))
+                return
+            match = re.fullmatch(r"/api/downloads/([a-f0-9]{24})/image/(\d+)/(\d+)(/tile)?", path)
+            if match:
+                key, photo_id, page, tile = match.groups()
+                data = self.ctx.downloads.page(key, photo_id, int(page))
+                if tile:
+                    top = q("top")
+                    if not top.isdigit() or int(top) % 4096:
+                        raise JmError("图片分段参数无效。", "input")
+                    import io
+                    from PIL import Image
+                    with Image.open(io.BytesIO(data)) as image:
+                        y = int(top)
+                        if y >= image.height:
+                            raise JmError("图片分段超出范围。", "notfound")
+                        output = io.BytesIO()
+                        image.crop((0, y, image.width, min(y + 4096, image.height))).save(output, "JPEG", quality=92)
+                        data = output.getvalue()
+                self._send(200, data, "image/jpeg")
+                return
 
         if path == "/api/entry/lines" and method == "GET":
             self._json(measure_lines(self.ctx.store.get()["settings"], self.ctx.source.http.retired))

@@ -278,6 +278,10 @@ function flushState() {
 
 function recordProgress(ctx, page, total, photoName) {
   if (!state || !ctx) return;
+  if (ctx.downloadKey) {
+    localStorage.setItem("jm.download." + ctx.downloadKey, JSON.stringify({photoId: ctx.photoId, page}));
+    return;
+  }
   const photoId = String(ctx.photoId);
   state.progress[photoId] = page;
   const history = state.history || (state.history = []);
@@ -340,9 +344,10 @@ function setupGlobalKeys() {
 async function boot() {
   try {
     const ping = await api("/api/ping");
-    if (ping.apiVersion !== 5) throw new Error("当前窗口连接的是旧版服务。请通过新版启动脚本重新打开阅读器。");
+    if (ping.apiVersion !== 6) throw new Error("当前窗口连接的是旧版服务。请通过新版启动脚本重新打开阅读器。");
     state = await api("/api/state");
     appInfo = ping;
+    $("downloads-nav").hidden = !ping.downloadLibrary;
     showRecentSearches();
     updateAccountLink();
     $("about-version").textContent = ping.version || "1.0.0";
@@ -474,6 +479,7 @@ function rememberSearch(value) {
 function updateNav(path) {
   let current = "home";
   if (path.startsWith("/shelf")) current = "shelf";
+  else if (path.startsWith("/downloads")) current = "downloads";
   else if (path.startsWith("/history")) current = "history";
   else if (path === "/weekly" || path === "/types" || path === "/account") current = path.slice(1);
   document.querySelectorAll("[data-nav]").forEach((link) => {
@@ -500,6 +506,11 @@ async function route() {
   if (!state.settings.domain) {
     if (Reader.isOpen) Reader.close(true);
     renderSourceSetup();
+    return;
+  }
+  if (appInfo.downloadLibrary && (path === "/downloads" || path.startsWith("/downloads/"))) {
+    document.body.classList.remove("entry-pending");
+    await renderDownloads(path, token);
     return;
   }
   if (!entryConfirmed) {
@@ -600,6 +611,10 @@ async function openReaderRoute(path, token) {
 }
 
 function onReaderClose(ctx, toDetail = false) {
+  if (ctx?.downloadKey) {
+    location.hash = toDetail ? `#/downloads/${ctx.downloadKey}` : "#/downloads";
+    return;
+  }
   const fallback = ctx && ctx.albumId ? `#/album/${ctx.albumId}` : "#/";
   let target = toDetail ? fallback : (ctx && ctx.returnHash) || fallback;
   sessionStorage.removeItem("jm.returnHash");
@@ -617,6 +632,10 @@ function goRead(albumId, photoId, page = 1, fromHash = location.hash) {
 }
 
 function openChapter(albumId, photoId) {
+  if (Reader.ctx?.downloadKey) {
+    location.hash = `#/downloads/${Reader.ctx.downloadKey}/${photoId}`;
+    return;
+  }
   sessionStorage.setItem(
     "jm.returnHash",
     (Reader.ctx && Reader.ctx.returnHash) || sessionStorage.getItem("jm.returnHash") || `#/album/${albumId}`
@@ -1149,12 +1168,97 @@ function paintAlbum(album, token) {
       el("h1", { class: "album-title", text: album.title }),
       tags,
       album.description ? el("p", { class: "album-desc", text: album.description }) : null,
-      el("div", { class: "album-actions" }, readButton, favButton),
+      el("div", { class: "album-actions" }, readButton, bookDownloadButton(album.albumId), favButton),
       facts
     )
   );
 
   view.replaceChildren(el("section", { class: "album" }, head, chaptersWrap));
+}
+
+function bookDownloadButton(albumId) {
+  const url = `/api/book-download/${albumId}`;
+  const button = el("button", {class: "btn btn-ghost", type: "button"}, "下载");
+  let request = 0;
+  let completedKey = "";
+  async function refresh(start = false) {
+    const current = ++request;
+    if (start) button.disabled = true;
+    try {
+      const status = await api(url, start ? { method: "POST", headers: {"Content-Type": "application/json"}, body: "{}" } : {});
+      if (request !== current || !button.isConnected) return;
+      const active = ["choosing", "running"].includes(status.state);
+      button.disabled = active;
+      if (active) {
+        button.textContent = status.state === "choosing" ? "选择文件夹…" : status.chapter
+          ? `下载中 · 第 ${status.chapter}/${status.chapters} 话 · ${status.page}/${status.total} 页` : "正在下载…";
+        setTimeout(() => { if (button.isConnected) refresh(); }, 800);
+      } else if (status.state === "done" && appInfo.downloadLibrary) {
+        completedKey = status.key;
+        button.textContent = "查看下载";
+      } else {
+        button.textContent = status.state === "error" ? "重新下载" : "下载";
+        if (status.state === "error") toast(status.message, "error");
+        if (current > 1 && status.state === "done") toast(`已保存 ${status.filename}`);
+      }
+    } catch (error) {
+      if (current === request && button.isConnected) {
+        button.disabled = false;
+        button.textContent = "重新下载";
+        toast(error.message, "error");
+      }
+    }
+  }
+  button.addEventListener("click", () => {
+    if (completedKey) location.hash = `#/downloads/${completedKey}`;
+    else refresh(true);
+  });
+  refresh();
+  return button;
+}
+
+async function renderDownloads(path, token) {
+  const [, , key, photoId] = path.split("/");
+  if (Reader.isOpen) Reader.close(true);
+  setPageHeading("下载");
+  view.replaceChildren();
+  try {
+    if (!key) {
+      const books = await api("/api/downloads");
+      if (token !== renderToken) return;
+      const list = el("div", {class: "chapter-list"});
+      for (const book of books) {
+        let last = {};
+        try { last = JSON.parse(localStorage.getItem("jm.download." + book.key)) || {}; } catch (_) {}
+        const chapter = book.chapters.find(c => c.photoId === last.photoId) || book.chapters[0];
+        list.appendChild(el("a", {class: "chapter", href: `#/downloads/${book.key}/${chapter.photoId}`},
+          el("span", {class: "chapter-title", text: book.title}),
+          el("span", {class: "chapter-progress", text: book.chapters.length + " 话"})));
+      }
+      view.replaceChildren(books.length ? list : statusPage("还没有下载的漫画", "在漫画详情页点「下载」，完成后就能在这里阅读。"));
+      return;
+    }
+    const book = await api(`/api/downloads/${key}`);
+    if (token !== renderToken) return;
+    if (!photoId) {
+      setPageHeading(book.title);
+      view.replaceChildren(el("a", {class: "back-link", href: "#/downloads"}, "返回下载"),
+        el("div", {class: "chapter-list"}, ...book.chapters.map(ch => el("a", {
+          class: "chapter", href: `#/downloads/${key}/${ch.photoId}`
+        }, ch.title))));
+      return;
+    }
+    const chapter = book.chapters.find(ch => ch.photoId === photoId);
+    if (!chapter) throw new Error("下载文件中没有这一话。");
+    let last = {};
+    try { last = JSON.parse(localStorage.getItem("jm.download." + key)) || {}; } catch (_) {}
+    await Reader.open({albumId: book.albumId, albumTitle: book.title, chapters: book.chapters,
+      photoId, photoName: chapter.title, startPage: last.photoId === photoId ? last.page : 1,
+      downloadKey: key, localPhoto: {...chapter, name: chapter.title, albumId: book.albumId}});
+  } catch (error) {
+    if (token === renderToken) view.replaceChildren(statusPage("无法打开下载", error.message,
+      [el("a", {class: "btn btn-ghost", href: "#/downloads"}, "返回下载")]));
+  }
 }
 
 function tagFilters(groups, params, applied) {
@@ -1432,8 +1536,9 @@ async function renderEntrySelection(token) {
   const enter = el("button", { class: "btn entry-enter", type: "submit", disabled: true }, "确认进入");
   const feedback = el("p", { class: "hint", role: "status", text: "正在读取官网分流并测速…" });
   const retry = el("button", { class: "text-btn", type: "button", onClick: route }, "重新测速");
+  const offline = appInfo.downloadLibrary ? el("a", { class: "text-btn", href: "#/downloads" }, "打开下载") : null;
   const form = el("form", { class: "entry-form" }, el("div", { class: "entry-columns" }, lines, images),
-    feedback, el("div", { class: "filter-actions" }, enter, retry));
+    feedback, el("div", { class: "filter-actions" }, enter, retry, offline));
 
   function paintLines(rows = [], pending = false) {
     const fastest = rows.find(row => row.ms != null)?.value;

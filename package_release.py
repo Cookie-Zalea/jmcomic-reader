@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from config import ROOT, VERSION
 
 FILES = (
-    "app.py", "config.py", "account_favorites.py", "entry_probe.py", "images.py", "jm_source.py", "server.py", "state_store.py",
+    "app.py", "config.py", "account_favorites.py", "entry_probe.py", "book_downloads.py", "images.py", "jm_source.py", "server.py", "state_store.py",
     "requirements.txt", "requirements-webview.txt", "install.bat", "install-shortcut.ps1",
     "启动.bat", "启动（调试）.bat", "README.md", "assets/icon.ico", "assets/icon-512.png",
     "web/index.html", "web/styles.css", "web/app.js", "web/reader.js", "web/icons.js",

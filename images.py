@@ -136,27 +136,30 @@ class ImagePipeline:
             total = int(photo.get("total") or 0)
             if index > total:
                 raise JmError("页码超出范围。", "notfound", 404)
-            source_url = photo["urls"][index - 1]
-            filename = Path(urlparse(source_url).path).name or f"{index:05d}.webp"
-
-            with self._download_semaphore:
-                raw = self._fetch_image(source_url)
-
-            image = decode_image(
-                raw,
-                int(photo.get("scrambleId") or 0),
-                int(photo.get("aid") or photo_id),
-                filename,
-            )
-            buffer = io.BytesIO()
-            image.save(buffer, "JPEG", quality=92)
-            data = buffer.getvalue()
+            data = self.fetch_page(photo, index)
 
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".part")
             tmp.write_bytes(data)
             os.replace(tmp, path)
             return data
+
+    def fetch_page(self, photo, index):
+        source_url = photo["urls"][index - 1]
+        filename = Path(urlparse(source_url).path).name or f"{index:05d}.webp"
+
+        with self._download_semaphore:
+            raw = self._fetch_image(source_url)
+
+        image = decode_image(
+            raw,
+            int(photo.get("scrambleId") or 0),
+            int(photo.get("aid") or photo["photoId"]),
+            filename,
+        )
+        buffer = io.BytesIO()
+        image.save(buffer, "JPEG", quality=92)
+        return buffer.getvalue()
 
     def get_image_tile(self, photo_id: str, index: int, top: int, height: int) -> bytes:
         if top < 0 or top % 4096 or height != 4096:
@@ -239,6 +242,7 @@ class ImagePipeline:
         with self._tasks_guard:
             if any(t.get("state") in ("running", "cancelling") for t in self._tasks.values()):
                 raise JmError("还有下载任务在跑，等它结束或先取消。", "busy")
+            self._tasks.clear()
         removed = 0
         for child in list(CACHE_DIR.iterdir()):
             try:
