@@ -7,8 +7,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP_NAME = "JMComic 阅读器"
-VERSION = "1.3.3"
-API_VERSION = 4
+VERSION = "1.3.4"
+API_VERSION = 5
 
 ROOT = Path(os.environ.get("JMREADER_APP_DIR") or Path(__file__).resolve().parent)
 INSTALL_ID = hashlib.sha256(str(ROOT).casefold().encode()).hexdigest()[:20]

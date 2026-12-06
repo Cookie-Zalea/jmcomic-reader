@@ -954,13 +954,32 @@ export const Reader = {
         const holder = document.createElement("div");
         holder.className = "scroll-page";
         holder.dataset.index = String(index);
+        const photoId = this.photo.photoId;
         const img = document.createElement("img");
         img.alt = `第 ${index + 1} 页`;
         img.loading = index < 3 ? "eager" : "lazy";
         img.decoding = "async";
         img.draggable = false;
         img.src = this.imageUrl(index);
-        img.addEventListener("load", () => holder.classList.add("loaded"));
+        img.addEventListener("load", () => {
+          if (img.naturalHeight <= 12000 || holder.dataset.tiled) {
+            holder.classList.add("loaded");
+            return;
+          }
+          holder.dataset.tiled = "true";
+          const tiles = [];
+          for (let top = 0; top < img.naturalHeight; top += 4096) {
+            const tile = document.createElement("img");
+            tile.alt = "";
+            tile.loading = "lazy";
+            tile.decoding = "async";
+            tile.draggable = false;
+            tile.src = `/api/image/${photoId}/${index + 1}/tile?top=${top}&height=4096`;
+            tiles.push(tile);
+          }
+          holder.replaceChildren(...tiles);
+          holder.classList.add("loaded");
+        });
         holder.appendChild(img);
         fragment.appendChild(holder);
       }
@@ -1023,16 +1042,16 @@ export const Reader = {
       return;
     }
     if (task && task.state === "done" && (!task.failed || task.failed === 0)) {
-      button.textContent = "已缓存";
+      button.textContent = "保存为 CBZ";
       button.disabled = false;
       return;
     }
     if (this.photo && this.photo.cachedPages === this.photo.total) {
-      button.textContent = "已缓存";
+      button.textContent = "保存为 CBZ";
       button.disabled = false;
       return;
     }
-    button.textContent = "缓存本话";
+    button.textContent = "下载本话";
     button.disabled = false;
     if (forcePoll && this.downloadTimer) {
       clearInterval(this.downloadTimer);
@@ -1044,6 +1063,10 @@ export const Reader = {
     if (!this.photo) return;
     const photoId = this.photo.photoId;
     const current = this.photo.download || {};
+    if ((current.state === "done" && !current.failed) || this.photo.cachedPages === this.photo.total) {
+      this.downloadChapter();
+      return;
+    }
     if (current.state === "running" || current.state === "cancelling") {
       this.app.toast("正在缓存，稍等。");
       return;
@@ -1066,7 +1089,7 @@ export const Reader = {
             clearInterval(this.downloadTimer);
             this.downloadTimer = 0;
             if (latest.state === "done") {
-              this.photo.cachedPages = latest.total;
+              this.photo.cachedPages = latest.total - latest.failed;
               this.updateDownload(false);
               this.app.toast(latest.failed ? `缓存完成，${latest.failed} 页失败。` : "本话已缓存到本机。");
             } else if (latest.state === "error") {
@@ -1080,6 +1103,18 @@ export const Reader = {
     } catch (error) {
       this.app.toast(error.message || "缓存失败。", "error");
     }
+  },
+
+  downloadChapter() {
+    if (!this.photo) return;
+    const link = document.createElement("a");
+    const query = new URLSearchParams({ total: String(this.photo.total), title: this.photo.name || "" });
+    link.href = `/api/download/${this.photo.photoId}/cbz?${query}`;
+    link.download = `${this.photo.name || this.photo.photoId}.cbz`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    this.app.toast("正在保存本话 CBZ 文件。");
   },
 
   // ---- errors ---------------------------------------------------------------

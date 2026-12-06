@@ -145,6 +145,7 @@ def launch_window(url: str, force_browser: bool = False, debug: bool = False) ->
                 return text
 
             window.expose(set_reader_fullscreen, read_paste_text)
+            webview.settings["ALLOW_DOWNLOADS"] = True
             webview.start(debug=debug, icon=str(icon_path))
             return
         except Exception as exc:

@@ -5,6 +5,7 @@ import io
 import os
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
@@ -156,6 +157,41 @@ class ImagePipeline:
             tmp.write_bytes(data)
             os.replace(tmp, path)
             return data
+
+    def get_image_tile(self, photo_id: str, index: int, top: int, height: int) -> bytes:
+        if top < 0 or top % 4096 or height != 4096:
+            raise JmError("图片分段参数无效。", "input")
+        photo_id = str(photo_id).strip()
+        if not photo_id.isdigit() or index < 1:
+            raise JmError("章节编号或页码不正确。", "input")
+        tile_dir = self.image_path(photo_id, index).parent / "tiles" / f"{index:05d}"
+        tile_path = tile_dir / f"{top // 4096:05d}.jpg"
+        lock = self._lock_for(f"tiles:{photo_id}:{index}")
+        with lock:
+            if tile_path.is_file():
+                return tile_path.read_bytes()
+            data = self.get_image(photo_id, index)
+            try:
+                with Image.open(io.BytesIO(data)) as image:
+                    image.load()
+                    if top >= image.height:
+                        raise JmError("图片分段超出范围。", "notfound", 404)
+                    tile_dir.mkdir(parents=True, exist_ok=True)
+                    count = (image.height + 4095) // 4096
+                    for tile_index in range(count):
+                        y = tile_index * 4096
+                        tile = image.crop((0, y, image.width, min(y + 4096, image.height)))
+                        output = io.BytesIO()
+                        tile.save(output, "JPEG", quality=92)
+                        path = tile_dir / f"{tile_index:05d}.jpg"
+                        temp = path.with_suffix(".part")
+                        temp.write_bytes(output.getvalue())
+                        os.replace(temp, path)
+                return tile_path.read_bytes()
+            except JmError:
+                raise
+            except Exception as exc:
+                raise JmError("图片分段读取失败。", "image") from exc
 
     def get_asset(self, url: str) -> bytes:
         if not self.source.is_allowed_url(url):
@@ -346,3 +382,28 @@ class ImagePipeline:
         if not folder.exists():
             return 0
         return sum(1 for path in folder.glob("*.jpg") if path.stat().st_size > 1000)
+
+    def export_chapter(self, photo_id: str, total: int, title: str) -> tuple[Path, str]:
+        photo_id = str(photo_id).strip()
+        if not photo_id.isdigit() or total < 1 or total > 10000:
+            raise JmError("章节编号不正确。", "input")
+        folder = IMAGES_DIR / IMAGE_CACHE_VERSION / photo_id
+        files = [folder / f"{index:05d}.jpg" for index in range(1, total + 1)]
+        if any(not path.is_file() or path.stat().st_size <= 1000 for path in files):
+            raise JmError("请先完成本话缓存，再导出下载。", "incomplete")
+
+        output_dir = CACHE_DIR / "downloads"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output = output_dir / f"{photo_id}.cbz"
+        temp = output.with_suffix(".cbz.part")
+        with self._lock_for(f"export:{photo_id}"):
+            try:
+                with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_STORED) as archive:
+                    for index, path in enumerate(files, 1):
+                        archive.write(path, f"{index:05d}.jpg")
+                os.replace(temp, output)
+            finally:
+                temp.unlink(missing_ok=True)
+
+        name = "".join(char for char in title if char not in '<>:"/\\|?*' and ord(char) >= 32).strip(" .")[:180]
+        return output, f"{name or photo_id}.cbz"

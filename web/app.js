@@ -340,7 +340,7 @@ function setupGlobalKeys() {
 async function boot() {
   try {
     const ping = await api("/api/ping");
-    if (ping.apiVersion !== 4) throw new Error("当前窗口连接的是旧版服务。请通过新版启动脚本重新打开阅读器。");
+    if (ping.apiVersion !== 5) throw new Error("当前窗口连接的是旧版服务。请通过新版启动脚本重新打开阅读器。");
     state = await api("/api/state");
     appInfo = ping;
     showRecentSearches();

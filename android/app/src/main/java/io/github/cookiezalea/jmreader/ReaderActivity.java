@@ -2,6 +2,7 @@ package io.github.cookiezalea.jmreader;
 
 import android.app.Activity;
 import android.content.res.AssetManager;
+import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.ConnectivityManager;
@@ -19,6 +20,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.DownloadListener;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -30,6 +32,11 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -41,6 +48,9 @@ public final class ReaderActivity extends Activity {
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private int previousUiFlags;
+    private static final int SAVE_DOWNLOAD = 7301;
+    private String pendingDownloadUrl;
+    private String pendingDownloadName;
 
     @Override protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
@@ -126,6 +136,17 @@ public final class ReaderActivity extends Activity {
                 status.setVisibility(View.GONE);
             }
         });
+        web.setDownloadListener((address, userAgent, contentDisposition, mimeType, contentLength) -> {
+            Uri download = Uri.parse(address);
+            if (!origin.getScheme().equals(download.getScheme()) || !origin.getAuthority().equals(download.getAuthority())) return;
+            pendingDownloadUrl = address;
+            pendingDownloadName = downloadName(contentDisposition, download.getLastPathSegment());
+            Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            create.addCategory(Intent.CATEGORY_OPENABLE);
+            create.setType("application/vnd.comicbook+zip");
+            create.putExtra(Intent.EXTRA_TITLE, pendingDownloadName);
+            startActivityForResult(create, SAVE_DOWNLOAD);
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onShowCustomView(View view, CustomViewCallback callback) {
                 if (fullscreenView != null) { callback.onCustomViewHidden(); return; }
@@ -150,6 +171,53 @@ public final class ReaderActivity extends Activity {
             if (accepted) web.loadUrl(url);
             else status.setText("无法建立本地阅读会话，请重新打开应用。");
         });
+    }
+
+    private String downloadName(String disposition, String fallback) {
+        if (disposition != null) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("filename\\*=UTF-8''([^;]+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(disposition);
+            if (matcher.find()) {
+                try { return URLDecoder.decode(matcher.group(1), StandardCharsets.UTF_8.name()); }
+                catch (Exception ignored) { }
+            }
+        }
+        return fallback == null || fallback.isEmpty() ? "chapter.cbz" : fallback;
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != SAVE_DOWNLOAD || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri destination = data.getData();
+        String address = pendingDownloadUrl;
+        String name = pendingDownloadName;
+        pendingDownloadUrl = null;
+        pendingDownloadName = null;
+        STARTUP.execute(() -> copyDownload(address, destination, name));
+    }
+
+    private void copyDownload(String address, Uri destination, String name) {
+        try {
+            HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(60000);
+            connection.setRequestProperty("Cookie", CookieManager.getInstance().getCookie(address));
+            connection.connect();
+            if (connection.getResponseCode() < 200 || connection.getResponseCode() >= 300)
+                throw new IllegalStateException("HTTP " + connection.getResponseCode());
+            try (InputStream input = connection.getInputStream();
+                 OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                if (output == null) throw new IllegalStateException("Cannot open the selected file");
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            } finally {
+                connection.disconnect();
+            }
+            runOnUiThread(() -> android.widget.Toast.makeText(this, "已保存 " + name, android.widget.Toast.LENGTH_LONG).show());
+        } catch (Exception error) {
+            android.util.Log.e("JMComicReader", "Cannot save chapter", error);
+            runOnUiThread(() -> android.widget.Toast.makeText(this, "下载失败，请重试。", android.widget.Toast.LENGTH_LONG).show());
+        }
     }
 
     private void leaveFullscreen() {

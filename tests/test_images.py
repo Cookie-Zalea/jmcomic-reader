@@ -1,9 +1,13 @@
 import io
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image, ImageChops, ImageDraw
 
-from images import decode_image, get_num
+from images import ImagePipeline, decode_image, get_num
 
 
 class GetNumTest(unittest.TestCase):
@@ -68,6 +72,33 @@ class DecodeTest(unittest.TestCase):
         image.save(buffer, "PNG")
         decoded = decode_image(buffer.getvalue(), 220980, 100, "00001.webp")
         self.assertEqual(decoded.size, (30, 40))
+
+    def test_tall_image_tile_contains_the_requested_vertical_segment(self):
+        image = Image.new("RGB", (40, 9000), (32, 128, 224))
+        buffer = io.BytesIO()
+        image.save(buffer, "JPEG", quality=92)
+
+        pipeline = ImagePipeline(type("Source", (), {"active_domain": "reader.test"})())
+        with patch.object(pipeline, "get_image", return_value=buffer.getvalue()):
+            tile = Image.open(io.BytesIO(pipeline.get_image_tile("1", 1, 4096, 4096)))
+        self.assertEqual(tile.size, (40, 4096))
+        self.assertLessEqual(max(abs(actual - expected) for actual, expected in zip(tile.getpixel((0, 0)), (32, 128, 224))), 2)
+
+    def test_export_chapter_creates_ordered_cbz_from_cached_pages(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache = root / "cache"
+            images = cache / "images" / "v2" / "123"
+            images.mkdir(parents=True)
+            for index, color in enumerate(((255, 0, 0), (0, 255, 0)), 1):
+                image = Image.effect_noise((64, 64), 100).convert("RGB")
+                image.paste(color, (0, 0, 8, 8))
+                image.save(images / f"{index:05d}.jpg", "JPEG", quality=100)
+            with patch("images.CACHE_DIR", cache), patch("images.IMAGES_DIR", cache / "images"):
+                archive_path, filename = ImagePipeline(object()).export_chapter("123", 2, "测试章节")
+            self.assertEqual(filename, "测试章节.cbz")
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertEqual(archive.namelist(), ["00001.jpg", "00002.jpg"])
 
 
 if __name__ == "__main__":

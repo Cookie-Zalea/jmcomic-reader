@@ -61,6 +61,19 @@ class SourceSetupTests(unittest.TestCase):
         self.assertEqual(self.client.get(self.base+"ping", cookies={"jmreader_access":"other"}).status_code, 403)
         self.assertEqual(self.client.get(self.base+"state", cookies={"jmreader_access":"test-session"}).status_code, 200)
 
+    def test_cbz_endpoint_returns_a_downloadable_attachment(self):
+        self.source.configure("reader.test", "", "", True, [], "")
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / "chapter.cbz"
+            archive.write_bytes(b"cbz-content")
+            with patch.object(self.ctx.images, "export_chapter", return_value=(archive, "测试章节.cbz")) as export:
+                response = self.client.get(self.base + "download/123/cbz?total=2&title=test", timeout=4)
+                export.assert_called_once_with("123", 2, "test")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"cbz-content")
+        self.assertIn("attachment;", response.headers["Content-Disposition"])
+        self.assertIn("filename*=UTF-8''", response.headers["Content-Disposition"])
+
     def test_invalid_source_and_older_service(self):
         self.assertEqual(self.client.put(self.base+"settings", json={"domain":"not a url"}).status_code, 400)
         self.assertEqual(normalize_domain("http://localhost:9000/path"), "http://localhost:9000")

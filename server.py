@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from socketserver import ThreadingMixIn
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 from http.server import HTTPServer
 
 from config import API_VERSION, DEFAULT_STATE, INSTALL_ID, VERSION, WEB_DIR, normalize_domain
@@ -117,6 +117,27 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 # The reader was closed or navigated away mid-request.
                 pass
+
+    def _send_file(self, path: Path, filename: str, content_type: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(path.stat().st_size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Content-Disposition",
+            f"attachment; filename=chapter.cbz; filename*=UTF-8''{quote(filename)}",
+        )
+        for key, value in self._headers().items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        try:
+            with path.open("rb") as archive:
+                while chunk := archive.read(1024 * 1024):
+                    self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            self.close_connection = True
 
     def _json(self, payload: Any, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -349,6 +370,17 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
 
+        match = re.fullmatch(r"/api/image/(\d+)/(\d+)/tile", path)
+        if match and method == "GET":
+            try:
+                top = int(q("top", "-1"))
+                height = int(q("height", "4096"))
+            except ValueError as exc:
+                raise JmError("图片分段参数无效。", "input") from exc
+            data = self.ctx.images.get_image_tile(match.group(1), int(match.group(2)), top, height)
+            self._send(200, data, "image/jpeg")
+            return
+
         if path == "/api/asset" and method == "GET":
             url = q("u")
             if not url:
@@ -371,6 +403,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self.ctx.images.get_download(photo_id))
                 return
             self._error_json("不支持的方法。", "method", 405)
+            return
+
+        match = re.fullmatch(r"/api/download/(\d+)/cbz", path)
+        if match and method in ("GET", "HEAD"):
+            try:
+                total = int(q("total", "0"))
+            except ValueError as exc:
+                raise JmError("章节页数无效。", "input") from exc
+            archive, filename = self.ctx.images.export_chapter(match.group(1), total, q("title"))
+            self._send_file(archive, filename, "application/vnd.comicbook+zip")
             return
 
         match = re.fullmatch(r"/api/download/(\d+)/cancel", path)
