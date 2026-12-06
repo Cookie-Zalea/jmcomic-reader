@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP_NAME = "JMComic 阅读器"
-VERSION = "1.3.6"
+VERSION = "1.3.7"
 API_VERSION = 6
 
 ROOT = Path(os.environ.get("JMREADER_APP_DIR") or Path(__file__).resolve().parent)

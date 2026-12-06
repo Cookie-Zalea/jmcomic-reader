@@ -674,6 +674,24 @@ dd {
   overflow: hidden;
 }
 
+/* Fit paged layouts between the actual toolbar heights, including wrapped controls. */
+.reader:not(.mode-scroll) .reader-stage {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+
+.reader:not(.mode-scroll) .reader-top { grid-area: 1 / 1; }
+.reader:not(.mode-scroll) .reader-bottom { grid-area: 3 / 1; }
+.reader:not(.mode-scroll):not(.chrome-hidden) .chrome { position: relative; }
+.reader:not(.mode-scroll).chrome-hidden .chrome { visibility: hidden; }
+
+.reader:not(.mode-scroll) .spread,
+.reader:not(.mode-scroll) .reader-zone {
+  grid-area: 2 / 1 / 3 / 2;
+  top: 0;
+  bottom: 0;
+}
+
 .reader-zone {
   position: absolute;
   top: 76px;
@@ -708,6 +726,7 @@ dd {
   top: 0; right: 0; bottom: 0; left: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr);
   gap: 2px;
   align-items: center;
   justify-items: center;
